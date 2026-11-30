@@ -1970,6 +1970,16 @@ async function loadDailyTasks(filter, skipAutoRender = false) {
     if (t.textContent.trim() === map[filter]) t.classList.add("active");
   });
 
+  // Render immediately if data is already in memory
+  if (_dailyTaskData && _dailyTaskData.length > 0) {
+    _renderDailyTaskListContent(_dailyTaskFilter, todayStr());
+  }
+
+  // Prevent spawning duplicate onSnapshot listeners
+  if (window._dailyTaskUnsub) {
+    return;
+  }
+
   const myId = currentUser.id;
   const myLevel = ROLES[currentUser.role] || 0;
   const myDept = (currentUser.departemen || "").toLowerCase().trim();
@@ -1995,9 +2005,13 @@ async function loadDailyTasks(filter, skipAutoRender = false) {
     const dateLimit = sixMonthsAgo.toISOString().split("T")[0];
 
     const processSnapData = (snap) => {
-      _dailyTaskData = [];
-      for (const d of snap.docs) {
-        const t = d.data();
+      const isIrsanOrAgus = (currentUser?.nama || "").toLowerCase().includes("irsan janwar") || (currentUser?.nama || "").toLowerCase().includes("agus puriyanto");
+      const docs = snap.docs || (Array.isArray(snap) ? snap : []);
+
+      const tempTaskData = [];
+      for (const d of docs) {
+        const t = typeof d.data === "function" ? d.data() : d;
+        const docId = d.id || t.id || Math.random().toString();
         const taskDept = (t.departemen || "").toLowerCase().trim();
         const ownerName = normalizePersonName(getTaskOwnerDisplayName(t));
         const ownerMatchesMe = doesTaskBelongToUser(t);
@@ -2008,7 +2022,8 @@ async function loadDailyTasks(filter, skipAutoRender = false) {
         if (
           hasHeadLevelAccess() ||
           currentUser.id === "admin" ||
-          currentUser.role === "admin"
+          currentUser.role === "admin" ||
+          isIrsanOrAgus
         ) {
           isVisible = true;
         } else {
@@ -2016,35 +2031,96 @@ async function loadDailyTasks(filter, skipAutoRender = false) {
             isVisible = true;
           } else if (isReport) {
             if (hasAccess(3)) {
-              if (taskDept === myDept || !taskDept) isVisible = true;
+              if (matchesUserDepartment(currentUser, taskDept) || !taskDept) isVisible = true;
             } else if (hasAccess(2)) {
-              if (directSubNames.includes(ownerName) || taskDept === myDept)
+              if (directSubNames.includes(ownerName) || matchesUserDepartment(currentUser, taskDept))
                 isVisible = true;
             }
           }
         }
 
-        if (isVisible) _dailyTaskData.push({ id: d.id, ...t });
+        if (isVisible) tempTaskData.push({ id: docId, ...t });
       }
 
-      _renderDailyTaskListContent(filter, todayStr());
+      if (tempTaskData.length > 0 || _dailyTaskData.length === 0) {
+        _dailyTaskData = tempTaskData;
+      }
+
+      try {
+        if (_dailyTaskData.length > 0) {
+          localStorage.setItem("cached_daily_tasks_" + (currentUser?.id || "default"), JSON.stringify(_dailyTaskData.slice(0, 500)));
+        }
+      } catch (eCacheSave) {}
+
+      _renderDailyTaskListContent(_dailyTaskFilter, todayStr());
     };
+
+    const handleCacheFallback = async (err) => {
+      console.warn("Daily tasks query error, attempting cache fallback:", err);
+
+      // 1. Try Firestore offline cache
+      try {
+        const cacheSnap = await db.collection("hrd_daily_tasks").where("tanggal", ">=", dateLimit).get({ source: "cache" });
+        if (cacheSnap && cacheSnap.docs.length > 0) {
+          processSnapData(cacheSnap);
+          return;
+        }
+      } catch (e1) {}
+
+      // 2. Try Firestore limit cache
+      try {
+        const cacheSnap2 = await db.collection("hrd_daily_tasks").limit(1000).get({ source: "cache" });
+        if (cacheSnap2 && cacheSnap2.docs.length > 0) {
+          processSnapData(cacheSnap2);
+          return;
+        }
+      } catch (e2) {}
+
+      // 3. Try LocalStorage backup cache
+      try {
+        const localRaw = localStorage.getItem("cached_daily_tasks_" + (currentUser?.id || "default"));
+        if (localRaw) {
+          const parsed = JSON.parse(localRaw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            _dailyTaskData = parsed;
+            _renderDailyTaskListContent(_dailyTaskFilter, todayStr());
+            return;
+          }
+        }
+      } catch (e3) {}
+
+      // If no cache is available at all and Quota is exceeded
+      const errEl = document.getElementById("taskList");
+      if (errEl && _dailyTaskData.length === 0) {
+        const isQuotaErr = String(err?.message || err).includes("resource-exhausted") || String(err?.message || err).includes("Quota exceeded");
+        errEl.innerHTML = `<div style="text-align:center;padding:32px;background:#fff5f5;border:1px solid #ffcdd2;border-radius:12px;margin-top:12px">
+          <div style="font-size:2.2rem;margin-bottom:8px">⚠️</div>
+          <h4 style="color:#c62828;margin-bottom:6px">${isQuotaErr ? "Quota Firebase Firestore Exceeded" : "Gagal Memuat Data Laporan"}</h4>
+          <p class="text-xs color-gray" style="max-width:480px;margin:0 auto;line-height:1.5">
+            ${isQuotaErr
+              ? "Kuota harian database gratis Firebase (Quota Exceeded) telah habis untuk hari ini. Data akan muncul kembali secara otomatis setelah kuota di-reset oleh Firebase (pukul 14:00 WIB)."
+              : "Terjadi kesalahan saat menghubungkan ke database: " + escHtml(err?.message || String(err))}
+          </p>
+        </div>`;
+      }
+    };
+
+    if (window._dailyTaskUnsub) {
+      try { window._dailyTaskUnsub(); } catch(e) {}
+    }
 
     const unsub = db.collection("hrd_daily_tasks")
       .where("tanggal", ">=", dateLimit)
-      .onSnapshot(processSnapData, (err) => {
-        console.warn("Daily tasks date limit query fallback:", err);
-        db.collection("hrd_daily_tasks").limit(1000).onSnapshot(processSnapData, (e2) => {
-          console.error("Daily tasks fallback error:", e2);
-        });
-      });
+      .onSnapshot(processSnapData, handleCacheFallback);
 
+    window._dailyTaskUnsub = unsub;
     if (typeof unsubscribers !== 'undefined') unsubscribers.push(unsub);
 
   } catch (e) {
-    _dailyTaskData = [];
-    const errEl = document.getElementById("taskList");
-    if (errEl) errEl.innerHTML = `<p style="color:#c62828;padding:20px;text-align:center">⚠️ Gagal memuat data: ${escHtml(e.message || String(e))}</p>`;
+    if (_dailyTaskData.length === 0) {
+      const errEl = document.getElementById("taskList");
+      if (errEl) errEl.innerHTML = `<p style="color:#c62828;padding:20px;text-align:center">⚠️ Gagal memuat data: ${escHtml(e.message || String(e))}</p>`;
+    }
   }
 };
 
@@ -2077,12 +2153,26 @@ function _renderDailyTaskListContent(filter, today) {
     if (haTo) filtered = filtered.filter((t) => t.tanggal <= haTo);
     filtered.sort((a, b) => (b.tanggal || "").localeCompare(a.tanggal || ""));
   } else if (filter === "report") {
-    filtered = _dailyTaskData.filter((t) => isDailyReportEntry(t) && doesTaskBelongToUser(t));
+    const isIrsanOrAgus = (currentUser?.nama || "").toLowerCase().includes("irsan janwar") || (currentUser?.nama || "").toLowerCase().includes("agus puriyanto");
+    filtered = _dailyTaskData.filter((t) => {
+      if (!isDailyReportEntry(t)) return false;
+      if (doesTaskBelongToUser(t) || wasTaskAssignedByUser(t)) return true;
+      if (isIrsanOrAgus || hasHeadLevelAccess() || hasAccess(6)) return true;
+      return false;
+    });
+    const myDrFrom = window._myReportDateFrom || document.getElementById("myReportDateFrom")?.value || "";
+    const myDrTo = window._myReportDateTo || document.getElementById("myReportDateTo")?.value || "";
+    if (myDrFrom) filtered = filtered.filter((t) => t.tanggal >= myDrFrom);
+    if (myDrTo) filtered = filtered.filter((t) => t.tanggal <= myDrTo);
+
+    // Sort newest date first
+    filtered.sort((a, b) => String(b.tanggal || "").localeCompare(String(a.tanggal || "")));
   } else if (filter === "team-report" || filter === "all-report") {
+    const isIrsanOrAgus = (currentUser?.nama || "").toLowerCase().includes("irsan janwar") || (currentUser?.nama || "").toLowerCase().includes("agus puriyanto");
     filtered = _dailyTaskData.filter((t) => isDailyReportEntry(t));
-    if (filter === "team-report" && !hasAccess(4)) {
+    if (filter === "team-report" && !hasAccess(4) && !isIrsanOrAgus) {
       if (hasAccess(3))
-        filtered = filtered.filter((t) => (t.departemen || "").toLowerCase().trim() === myDept);
+        filtered = filtered.filter((t) => matchesUserDepartment(currentUser, t.departemen));
       else if (hasAccess(2)) {
         const subs = window._directSubNamesCache || [];
         filtered = filtered.filter((t) => subs.includes(normalizePersonName(getTaskOwnerDisplayName(t))) || doesTaskBelongToUser(t));
@@ -2094,7 +2184,7 @@ function _renderDailyTaskListContent(filter, today) {
     if (drTo) filtered = filtered.filter((t) => t.tanggal <= drTo);
 
     const divFilter = filter === "team-report" ? window._teamReportDivFilter : window._allReportDivFilter;
-    if (divFilter) filtered = filtered.filter((t) => (t.departemen || "").toUpperCase().includes(divFilter));
+    if (divFilter) filtered = filtered.filter((t) => isTaskInDivision(t, divFilter));
 
     const catFilter = filter === "team-report" ? window._teamReportCatFilter : window._allReportCatFilter;
     if (catFilter) filtered = filtered.filter((t) => catFilter === "Tanpa Kategori" ? !t.kategori || t.kategori === "" : (t.kategori || "").toLowerCase().includes(catFilter.toLowerCase()));
@@ -2105,7 +2195,7 @@ function _renderDailyTaskListContent(filter, today) {
     return;
   }
 
-  if (!["team-report", "all-report", "history-assigned"].includes(filter)) {
+  if (!["team-report", "all-report", "history-assigned", "report"].includes(filter)) {
     const priorityOrder = { high: 0, medium: 1, low: 2 };
     filtered.sort((a, b) => {
       if (!a.done && !b.done) {
@@ -2129,7 +2219,17 @@ function _renderDailyTaskListContent(filter, today) {
   if (!listEl) return;
 
   let html = "";
-  if (filter === "history-assigned") {
+  if (filter === "report") {
+    const curMyFrom = window._myReportDateFrom || document.getElementById("myReportDateFrom")?.value || "";
+    const curMyTo = window._myReportDateTo || document.getElementById("myReportDateTo")?.value || "";
+    html = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap;padding:10px;background:#f9f9f9;border-radius:8px">
+      <span class="text-sm fw-700">📅 Periode:</span>
+      <input type="date" class="form-control" id="myReportDateFrom" value="${escAttr(curMyFrom)}" style="max-width:160px;padding:6px 10px" onchange="window._myReportDateFrom=this.value;loadDailyTasks('report')">
+      <span class="text-sm">s/d</span>
+      <input type="date" class="form-control" id="myReportDateTo" value="${escAttr(curMyTo)}" style="max-width:160px;padding:6px 10px" onchange="window._myReportDateTo=this.value;loadDailyTasks('report')">
+      <button class="btn btn-xs btn-outline" onclick="window._myReportDateFrom='';window._myReportDateTo='';loadDailyTasks('report')">Reset</button>
+    </div>`;
+  } else if (filter === "history-assigned") {
     const curHaFrom = document.getElementById("historyAssignedFrom")?.value || "";
     const curHaTo = document.getElementById("historyAssignedTo")?.value || "";
     html = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap;padding:10px;background:#f9f9f9;border-radius:8px">
@@ -2153,7 +2253,8 @@ function _renderDailyTaskListContent(filter, today) {
       </div>`;
 
       let divFilterBtns = "";
-      if (hasHeadLevelAccess()) {
+      const isIrsanOrAgus = (currentUser?.nama || "").toLowerCase().includes("irsan janwar") || (currentUser?.nama || "").toLowerCase().includes("agus puriyanto");
+      if (hasHeadLevelAccess() || isIrsanOrAgus) {
         const curDiv = filter === "team-report" ? window._teamReportDivFilter : window._allReportDivFilter;
         divFilterBtns = `<button class="btn btn-xs ${!curDiv ? "btn-primary" : "btn-outline"}" onclick="window['_${filter === "team-report" ? "team" : "all"}ReportDivFilter']='';loadDailyTasks('${filter}')">Semua</button>
         <button class="btn btn-xs ${curDiv === "ACADEMIC" ? "btn-primary" : "btn-outline"}" onclick="window['_${filter === "team-report" ? "team" : "all"}ReportDivFilter']='ACADEMIC';loadDailyTasks('${filter}')">📚 ACADEMIC</button>
@@ -3632,25 +3733,12 @@ async function _loadReportSummaryForDate(dateVal) {
 
   // Apply division filter
   let reports = allReports;
-  const isIrsanOrAgus = (currentUser?.nama || "").toLowerCase().includes("irsan janwar") || (currentUser?.nama || "").toLowerCase().includes("agus puriyanto");
+  const isIrsan = (currentUser?.nama || "").toLowerCase().includes("irsan janwar");
 
-  if (_reportSummaryDivisionFilter === "academic") {
-    reports = allReports.filter((r) => {
-      const mainDept = (r.departemen || "").toUpperCase();
-      const extraDepts = Array.isArray(r.departemenTambahan) ? r.departemenTambahan.map(x => String(x).toUpperCase()) : [];
-      return mainDept.includes("ACADEMIC") || mainDept.includes("AKADEMIK") || extraDepts.some(d => d.includes("ACADEMIC") || d.includes("AKADEMIK"));
-    });
-  } else if (_reportSummaryDivisionFilter === "office") {
-    reports = allReports.filter((r) => {
-      const mainDept = (r.departemen || "").toUpperCase();
-      const extraDepts = Array.isArray(r.departemenTambahan) ? r.departemenTambahan.map(x => String(x).toUpperCase()) : [];
-      return mainDept.includes("OFFICE") || mainDept.includes("MANAJEMEN") || mainDept.includes("GENERAL") || extraDepts.some(d => d.includes("OFFICE") || d.includes("MANAJEMEN") || d.includes("GENERAL"));
-    });
-  } else if (isIrsanOrAgus) {
-    reports = allReports.filter((r) => {
-      const mainDept = (r.departemen || "").toUpperCase();
-      return mainDept.includes("ACADEMIC") || mainDept.includes("AKADEMIK") || mainDept.includes("OFFICE") || mainDept.includes("MANAJEMEN") || mainDept.includes("GENERAL") || !mainDept;
-    });
+  if (_reportSummaryDivisionFilter === "academic" || _reportSummaryDivisionFilter === "office") {
+    reports = allReports.filter((r) => isTaskInDivision(r, _reportSummaryDivisionFilter));
+  } else if (isIrsan || hasHeadLevelAccess()) {
+    reports = allReports;
   }
 
   let htmlContent = "";
@@ -5436,9 +5524,9 @@ function _renderWeeklyReportsContent() {
 
     var filtered = items;
     if (_weeklyReportFilter === "akademik")
-      filtered = items.filter(r => (r.departemen || r.divisi || "").toUpperCase().includes("ACADEMIC") || (r.departemen || r.divisi || "").toUpperCase().includes("AKADEMIK"));
+      filtered = items.filter(r => isTaskInDivision(r, "ACADEMIC"));
     else if (_weeklyReportFilter === "manajemen")
-      filtered = items.filter(r => (r.departemen || r.divisi || "").toUpperCase().includes("OFFICE") || (r.departemen || r.divisi || "").toUpperCase().includes("MANAJEMEN"));
+      filtered = items.filter(r => isTaskInDivision(r, "OFFICE"));
 
     var filterFrom = document.getElementById("wrDateFrom")?.value || _wrDateFrom;
     var filterTo = document.getElementById("wrDateTo")?.value || _wrDateTo;

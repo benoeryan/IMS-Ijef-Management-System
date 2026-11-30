@@ -21,6 +21,9 @@ const firebaseConfig = {
 };
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
+try {
+  db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
+} catch (e) {}
 const auth = firebase.auth();
 const storage = firebase.storage();
 const MAX_STORAGE_UPLOAD_BYTES = 500 * 1024 * 1024;
@@ -751,6 +754,8 @@ function hasAccess(minLevel) {
 
 function hasHeadLevelAccess() {
   if (hasAccess(4)) return true;
+  var nama = (currentUser?.nama || "").toLowerCase();
+  if (nama.includes("irsan janwar")) return true;
   var posisi = (currentUser?.posisi || "").toUpperCase();
   return (
     posisi.includes("HEAD") ||
@@ -762,9 +767,23 @@ function hasHeadLevelAccess() {
 
 function getUserDepartments(userObj) {
   const u = userObj || (typeof currentUser !== 'undefined' ? currentUser : {}) || {};
+  const nama = (u.nama || "").toLowerCase().trim();
+  if (nama.includes("irsan janwar")) {
+    return [
+      "academic", "akademik", "office", "manajemen", "management", "general",
+      "hr", "legal", "hr & legal", "finance", "marketing", "sales", "ga",
+      "general affair", "facility", "facility's", "promosi", "document",
+      "siswa", "sensei", "curriculum", "tsk-job"
+    ];
+  }
   const primary = (u.departemen || u.dept || "").toLowerCase().trim();
   const secondary = (u.secondaryDept || u.departemenLain || u.tanggungJawabDivisi || u.divisi || "").toLowerCase().trim();
   const rawList = [primary, secondary].filter(Boolean);
+  if (Array.isArray(u.departemenTambahan)) {
+    u.departemenTambahan.forEach(d => { if (d) rawList.push(String(d).toLowerCase().trim()); });
+  } else if (u.departemenTambahan) {
+    rawList.push(String(u.departemenTambahan).toLowerCase().trim());
+  }
   const depts = new Set();
   rawList.forEach(d => {
     d.split(/[,;/]+/).forEach(s => {
@@ -777,6 +796,9 @@ function getUserDepartments(userObj) {
 
 function matchesUserDepartment(userObj, itemDept) {
   if (!itemDept) return true;
+  const u = userObj || (typeof currentUser !== 'undefined' ? currentUser : {}) || {};
+  const nama = (u.nama || "").toLowerCase().trim();
+  if (nama.includes("irsan janwar")) return true;
   const target = (itemDept || "").toLowerCase().trim();
   if (!target) return true;
   const userDepts = getUserDepartments(userObj);
@@ -817,6 +839,8 @@ function isHRDAdmin() {
 
 function userHasDepartmentAccess(targetDept) {
   if (!currentUser) return false;
+  const nama = (currentUser.nama || "").toLowerCase().trim();
+  if (nama.includes("irsan janwar")) return true;
   if (hasAccess(6) || currentUser.role === 'admin' || currentUser.role === 'bod' || hasAccess(4)) return true;
 
   const allowedDepts = [];
@@ -827,10 +851,8 @@ function userHasDepartmentAccess(targetDept) {
     allowedDepts.push(String(currentUser.departemenTambahan).toLowerCase().trim());
   }
 
-  const nama = (currentUser.nama || "").toLowerCase().trim();
-  const isIrsan = nama.includes("irsan janwar");
   const isAgusP = nama.includes("agus puriyanto");
-  if (isIrsan || isAgusP) {
+  if (isAgusP) {
     if (!allowedDepts.includes("academic")) allowedDepts.push("academic");
     if (!allowedDepts.includes("office")) allowedDepts.push("office");
   }
@@ -839,6 +861,7 @@ function userHasDepartmentAccess(targetDept) {
   if (!target) return true;
 
   return allowedDepts.some(d => target.includes(d) || d.includes(target));
+}
 }
 
 function renderLogin() {
@@ -944,11 +967,14 @@ function renderApp() {
         currentUser.secondaryDept = d.secondaryDept;
         changed = true;
       }
-      // Ensure IRSAN JANWAR WIBAWA has ACADEMIC responsibility assigned
-      if ((currentUser.id === "icei" || (currentUser.nama || "").toLowerCase().includes("irsan janwar")) && (!currentUser.secondaryDept || !currentUser.secondaryDept.includes("ACADEMIC"))) {
-        currentUser.secondaryDept = "ACADEMIC";
-        changed = true;
-        db.collection("hrd_users").doc(currentUser.id).update({ secondaryDept: "ACADEMIC" }).catch(() => {});
+      // Ensure IRSAN JANWAR WIBAWA has both ACADEMIC and OFFICE responsibilities assigned
+      if (currentUser.id === "icei" || (currentUser.nama || "").toLowerCase().includes("irsan janwar")) {
+        if (!currentUser.secondaryDept || !currentUser.secondaryDept.includes("ACADEMIC") || !currentUser.secondaryDept.includes("OFFICE")) {
+          currentUser.secondaryDept = "ACADEMIC, OFFICE";
+          currentUser.departemenTambahan = ["ACADEMIC", "OFFICE"];
+          changed = true;
+          db.collection("hrd_users").doc(currentUser.id).update({ secondaryDept: "ACADEMIC, OFFICE", departemenTambahan: ["ACADEMIC", "OFFICE"] }).catch(() => {});
+        }
       }
       if (d.posisi && d.posisi !== currentUser.posisi) {
         currentUser.posisi = d.posisi;
@@ -1568,7 +1594,11 @@ function normalizePersonName(name) {
 
 function isSameName(name1, name2) {
   if (!name1 || !name2) return false;
-  return normalizePersonName(name1) === normalizePersonName(name2);
+  const n1 = normalizePersonName(name1);
+  const n2 = normalizePersonName(name2);
+  if (n1 === n2) return true;
+  if (n1.length > 3 && n2.length > 3 && (n1.includes(n2) || n2.includes(n1))) return true;
+  return false;
 }
 
 function isUserAllowedToApprove(currentApprover) {
@@ -1593,12 +1623,33 @@ function getTaskOwnerDisplayName(task) {
 }
 
 function doesTaskBelongToUser(task, user) {
-  const targetUser = user || currentUser;
+  const targetUser = user || (typeof currentUser !== 'undefined' ? currentUser : null);
   if (!task || !targetUser) return false;
-  const userId = targetUser.id || "";
-  if (userId && (task.userId === userId || task.karyawanId === userId))
+  const userId = String(targetUser.id || "").toLowerCase().trim();
+  const taskUserId = String(task.userId || "").toLowerCase().trim();
+  const taskKaryawanId = String(task.karyawanId || "").toLowerCase().trim();
+
+  if (userId && (taskUserId === userId || taskKaryawanId === userId))
     return true;
-  return isSameName(getTaskOwnerDisplayName(task), targetUser.nama || "");
+
+  const ownerName = getTaskOwnerDisplayName(task);
+  const userNama = targetUser.nama || "";
+
+  if (isSameName(ownerName, userNama)) return true;
+
+  const userLower = String(userNama).toLowerCase();
+  const isIrsanUser = userLower.includes("irsan janwar") || userId === "icei" || userId === "irsan";
+  if (isIrsanUser) {
+    const ownerLower = String(ownerName).toLowerCase();
+    if (
+      ownerLower.includes("irsan janwar") ||
+      taskUserId === "icei" ||
+      taskUserId === "irsan" ||
+      taskUserId === "admin"
+    ) return true;
+  }
+
+  return false;
 }
 
 function wasTaskAssignedByUser(task, user) {
@@ -1614,6 +1665,42 @@ function isDailyReportEntry(task) {
     task?.type === "report" ||
     String(task?.title || "").includes("Daily Report")
   );
+}
+
+function isTaskInDivision(t, divFilter) {
+  if (!divFilter || divFilter === "all" || divFilter === "Semua") return true;
+  const divUpper = String(divFilter).toUpperCase().trim();
+  const mainDept = String(t?.departemen || t?.divisi || "").toUpperCase().trim();
+  const extraDepts = Array.isArray(t?.departemenTambahan)
+    ? t.departemenTambahan.map((x) => String(x).toUpperCase().trim())
+    : [];
+  const cat = String(t?.kategori || "").toUpperCase().trim();
+
+  const academicDeptsAndCats = [
+    "ACADEMIC", "AKADEMIK", "SISWA", "SENSEI", "CURRICULUM", "TSK-JOB"
+  ];
+  const isAcademicMatch =
+    academicDeptsAndCats.some((a) => mainDept.includes(a)) ||
+    academicDeptsAndCats.some((a) => extraDepts.some((d) => d.includes(a))) ||
+    academicDeptsAndCats.includes(cat);
+
+  if (divUpper === "ACADEMIC") {
+    return isAcademicMatch;
+  } else if (divUpper === "OFFICE") {
+    const officeDeptsAndCats = [
+      "OFFICE", "MANAJEMEN", "MANAGEMENT", "GENERAL", "HR", "LEGAL",
+      "FINANCE", "MARKETING", "SALES", "GA", "FACILITY", "PROMOSI",
+      "DOCUMENT", "KEUANGAN", "KINERJA"
+    ];
+    const isOfficeMatch =
+      officeDeptsAndCats.some((o) => mainDept.includes(o)) ||
+      officeDeptsAndCats.some((o) => extraDepts.some((d) => d.includes(o))) ||
+      officeDeptsAndCats.includes(cat) ||
+      ["FACILITY'S", "FINANCE", "HR & LEGAL", "PROMOSI", "DOCUMENT", "MARKETING & SALES"].includes(cat);
+
+    return isOfficeMatch || !isAcademicMatch;
+  }
+  return mainDept.includes(divUpper);
 }
 
 function getApprovalCategory(col, data) {

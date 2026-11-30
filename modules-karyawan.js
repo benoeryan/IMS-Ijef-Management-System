@@ -250,9 +250,10 @@ async function showKaryawanForm(id, p) {
       ? p.departemenTambahan.map(x => String(x).toUpperCase().trim())
       : (p.departemenTambahan ? [String(p.departemenTambahan).toUpperCase().trim()] : []);
 
-  // For Irsan Janwar Wibawa, default include ACADEMIC if not explicitly saved
-  if ((p.nama || '').toLowerCase().includes('irsan janwar') && !currentTambahan.length) {
-      currentTambahan.push('ACADEMIC');
+  // For Irsan Janwar Wibawa, always include BOTH ACADEMIC and OFFICE responsibilities
+  if ((p.nama || '').toLowerCase().includes('irsan janwar')) {
+      if (!currentTambahan.includes('ACADEMIC')) currentTambahan.push('ACADEMIC');
+      if (!currentTambahan.includes('OFFICE')) currentTambahan.push('OFFICE');
   }
 
   let deptCheckboxes = '';

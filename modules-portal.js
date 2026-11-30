@@ -200,8 +200,9 @@ async function renderPortal() {
       taskListEl.innerHTML = th;
     }
   }
-  // Load team report for HEAD+ users
-  if (hasHeadLevelAccess()) {
+  // Load team report for HEAD+ users or Executive Management
+  var isIrsanOrAgus = (currentUser?.nama || "").toLowerCase().includes("irsan janwar") || (currentUser?.nama || "").toLowerCase().includes("agus puriyanto");
+  if (hasHeadLevelAccess() || isIrsanOrAgus) {
     loadPortalTeamReport().catch(function () {});
   }
 }
@@ -213,17 +214,19 @@ async function loadPortalTeamReport(targetId, filterStateKey) {
   if (!listEl) return;
   listEl.innerHTML = '<p class="text-sm" style="color:#999">Memuat...</p>';
 
-  const unsub = db.collection("hrd_daily_tasks").onSnapshot((snap) => {
+  const processPortalSnap = (snap) => {
     var today2 = todayStr();
     var reports = [];
-    snap.forEach(function (d) {
-      var t = d.data();
+    var docs = snap.docs || (Array.isArray(snap) ? snap : []);
+    docs.forEach(function (d) {
+      var t = typeof d.data === "function" ? d.data() : d;
+      var docId = d.id || t.id || Math.random().toString();
       if (
         (t.type === "report" ||
           (t.title && t.title.includes("Daily Report"))) &&
         t.tanggal === today2
       ) {
-        reports.push({ id: d.id, ...t });
+        reports.push({ id: docId, ...t });
       }
     });
 
@@ -242,19 +245,9 @@ async function loadPortalTeamReport(targetId, filterStateKey) {
     // Build division filter tabs (Semua / Academic / Office)
     var portalDivFilter = window[stateKey] || "all";
     var filteredReports = reports;
-    if (portalDivFilter === "academic") {
+    if (portalDivFilter === "academic" || portalDivFilter === "office") {
       filteredReports = reports.filter(function (r) {
-        var mainDept = (r.departemen || "").toUpperCase();
-        var extraDepts = Array.isArray(r.departemenTambahan) ? r.departemenTambahan.map(function(x){ return String(x).toUpperCase(); }) : [];
-        var isIrsan = (r.targetUserName || r.nama || "").toLowerCase().includes("irsan janwar");
-        return mainDept.includes("ACADEMIC") || extraDepts.some(function(d){ return d.includes("ACADEMIC"); }) || isIrsan;
-      });
-    } else if (portalDivFilter === "office") {
-      filteredReports = reports.filter(function (r) {
-        var mainDept = (r.departemen || "").toUpperCase();
-        var extraDepts = Array.isArray(r.departemenTambahan) ? r.departemenTambahan.map(function(x){ return String(x).toUpperCase(); }) : [];
-        var isIrsan = (r.targetUserName || r.nama || "").toLowerCase().includes("irsan janwar");
-        return mainDept.includes("OFFICE") || extraDepts.some(function(d){ return d.includes("OFFICE"); }) || isIrsan;
+        return typeof isTaskInDivision === "function" ? isTaskInDivision(r, portalDivFilter) : true;
       });
     }
     var tabHtml =
@@ -291,8 +284,19 @@ async function loadPortalTeamReport(targetId, filterStateKey) {
     var html =
       tabHtml + _renderGroupedReportTracker(filteredReports, "all-report");
     listEl.innerHTML = html;
-  }, (err) => {
-      listEl.innerHTML = '<p class="text-sm" style="color:#c62828">Gagal memuat: ' + escHtml(err.message) + '</p>';
+  };
+
+  const unsub = db.collection("hrd_daily_tasks").onSnapshot(processPortalSnap, async (err) => {
+    console.warn("Portal team report error, trying cache fallback:", err);
+    try {
+      const cacheSnap = await db.collection("hrd_daily_tasks").get({ source: "cache" });
+      if (cacheSnap && cacheSnap.docs.length > 0) {
+        processPortalSnap(cacheSnap);
+        return;
+      }
+    } catch (eCache) {}
+    var isQuotaErr = String(err?.message || err).includes("resource-exhausted") || String(err?.message || err).includes("Quota exceeded");
+    listEl.innerHTML = `<p class="text-xs" style="color:#c62828">${isQuotaErr ? "⚠️ Firebase Quota Exceeded (Batas Harian Tercapai)" : "⚠️ Gagal memuat data: " + escHtml(err?.message || String(err))}</p>`;
   });
 
   if (typeof unsubscribers !== 'undefined') unsubscribers.push(unsub);
