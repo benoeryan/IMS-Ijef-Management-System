@@ -862,7 +862,6 @@ function userHasDepartmentAccess(targetDept) {
 
   return allowedDepts.some(d => target.includes(d) || d.includes(target));
 }
-}
 
 function renderLogin() {
   const logo = localStorage.getItem("ims_company_logo");
