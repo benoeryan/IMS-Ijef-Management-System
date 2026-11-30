@@ -2202,7 +2202,7 @@ function _renderDailyTaskListContent(filter, today) {
         if (a.tanggal < today && b.tanggal >= today) return -1;
         if (b.tanggal < today && a.tanggal >= today) return 1;
       }
-      return (a.tanggal || "").localeCompare(b.tanggal || "") || (priorityOrder[a.priority] || 1) - (priorityOrder[b.priority] || 1);
+      return (b.tanggal || "").localeCompare(a.tanggal || "") || (priorityOrder[a.priority] || 1) - (priorityOrder[b.priority] || 1);
     });
   }
 
