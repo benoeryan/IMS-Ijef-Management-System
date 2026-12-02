@@ -1960,7 +1960,11 @@ async function showAkunForm(id, p) {
     <div class="flex gap-8 mt-16"><button class="btn btn-primary" onclick="simpanAkun('${id || ""}')">💾 Simpan Akun</button>${id ? `<button class="btn btn-danger" onclick="hapusDoc('hrd_users','${id}','akun')">🗑️ Hapus</button>` : ""}</div>`,
     true,
   );
-  setTimeout(applyRoleDefaultRbac, 100);
+  if (!id) {
+    setTimeout(applyRoleDefaultRbac, 100);
+  } else {
+    setTimeout(updateRoleGuideText, 100);
+  }
 }
 
 function toggleRbacGroup(btn) {
@@ -4822,6 +4826,23 @@ async function loadKpiTrainingReport() {
     }
 }
 
+function updateRoleGuideText() {
+  const role = document.getElementById("akRole")?.value || "staff";
+  const guideEl = document.getElementById("akRoleGuideText");
+  if (guideEl) {
+    const guides = {
+      staff: "💡 <b>Role Staff:</b> Akses standar ke Portal Karyawan, Absensi, Cuti/Izin, Slip Gaji, Jobdesk, dan Daily Task tanpa hak approval manajemen.",
+      leader: "💡 <b>Role Leader:</b> Akses seperti Staff ditambah hak akses <b>Approval Center</b> untuk menyetujui tugas/izin bawahan langsung.",
+      manager: "💡 <b>Role Manager:</b> Akses pengawasan departemen penuh meliputi Data Karyawan, Absensi, Cuti, Overtime, Keuangan/Penggajian, Kinerja, dan Legal.",
+      head: "💡 <b>Role Head:</b> Akses lintas divisi senior meliputi Rekrutmen, Karyawan, Kehadiran, Keuangan, Kinerja, Laporan Keuangan, dan Legal & Aset.",
+      bod: "💡 <b>Role BOD / Founder:</b> Akses eksekutif monitoring ringkasan perusahaan, Approval Center, Laporan Keuangan, Penggajian, Kinerja, dan Kontrak.",
+      admin: "💡 <b>Role Admin:</b> Akses penuh ke seluruh modul sistem (Full Access termasuk Manajemen Akun, Backup, & Approval Mgmt)."
+    };
+    guideEl.innerHTML = guides[role] || "";
+  }
+}
+window.updateRoleGuideText = updateRoleGuideText;
+
 function applyRoleDefaultRbac() {
   const role = document.getElementById("akRole")?.value || "staff";
   const checkboxes = document.querySelectorAll('input[name="akModules"]');
@@ -4844,17 +4865,7 @@ function applyRoleDefaultRbac() {
     }
   });
 
-  const guideEl = document.getElementById("akRoleGuideText");
-  if (guideEl) {
-    const guides = {
-      staff: "💡 <b>Role Staff:</b> Akses standar ke Portal Karyawan, Absensi, Cuti/Izin, Slip Gaji, Jobdesk, dan Daily Task tanpa hak approval manajemen.",
-      leader: "💡 <b>Role Leader:</b> Akses seperti Staff ditambah hak akses <b>Approval Center</b> untuk menyetujui tugas/izin bawahan langsung.",
-      manager: "💡 <b>Role Manager:</b> Akses pengawasan departemen penuh meliputi Data Karyawan, Absensi, Cuti, Overtime, Keuangan/Penggajian, Kinerja, dan Legal.",
-      head: "💡 <b>Role Head:</b> Akses lintas divisi senior meliputi Rekrutmen, Karyawan, Kehadiran, Keuangan, Kinerja, Laporan Keuangan, dan Legal & Aset.",
-      bod: "💡 <b>Role BOD / Founder:</b> Akses eksekutif monitoring ringkasan perusahaan, Approval Center, Laporan Keuangan, Penggajian, Kinerja, dan Kontrak.",
-      admin: "💡 <b>Role Admin:</b> Akses penuh ke seluruh modul sistem (Full Access termasuk Manajemen Akun, Backup, & Approval Mgmt)."
-    };
-    guideEl.innerHTML = guides[role] || "";
-  }
+  updateRoleGuideText();
+}
 }
 window.applyRoleDefaultRbac = applyRoleDefaultRbac;

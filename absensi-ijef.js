@@ -1969,16 +1969,33 @@ async function simpanDinasLuar() {
   const cfg = await getGradeConfig(grade);
   const tanggalSelesai =
     document.getElementById('dlTglSelesai')?.value || document.getElementById('dlTgl').value;
+  const namaInput = document.getElementById('dlNama').value;
+  let targetUserId = currentUser.id;
+  let targetKaryawanId = '';
+  try {
+    const kSnap = await db.collection('hrd_karyawan').where('nama', '==', namaInput).limit(1).get();
+    if (!kSnap.empty) {
+      targetKaryawanId = kSnap.docs[0].id;
+      const uSnap = await db.collection('hrd_users').where('linkedKaryawan', '==', targetKaryawanId).limit(1).get();
+      if (!uSnap.empty) {
+        targetUserId = uSnap.docs[0].id;
+      } else {
+        targetUserId = targetKaryawanId;
+      }
+    }
+  } catch (e) {}
+
   const data = {
-    nama: document.getElementById('dlNama').value,
-    tanggal: document.getElementById('dlTgl').value,
-    tanggalSelesai: tanggalSelesai,
+    nama: namaInput,
+    tanggal: normalizeDateStr(document.getElementById('dlTgl').value),
+    tanggalSelesai: normalizeDateStr(tanggalSelesai),
     tujuan: document.getElementById('dlTujuan').value,
     keperluan: document.getElementById('dlKeperluan').value,
     jamBerangkat: document.getElementById('dlJamGo').value,
     jamKembali: document.getElementById('dlJamBack').value,
     status: 'pending',
-    userId: currentUser.id,
+    userId: targetUserId,
+    karyawanId: targetKaryawanId,
     createdAt: new Date().toISOString(),
   };
   if (!data.tujuan) return toast('Tujuan wajib', 'warning');
@@ -2056,7 +2073,8 @@ async function simpanDinasLuar() {
     tanggalSelesai: data.tanggalSelesai,
     keperluan: data.keperluan,
     status: 'pending',
-    userId: currentUser.id,
+    userId: targetUserId,
+    karyawanId: targetKaryawanId,
     gradeJabatan: data.gradeJabatan,
     gradeConfigUsed: cfg.label,
     jumlahHari: hari,
@@ -2109,6 +2127,53 @@ async function approveDinas(id, status) {
     updateData.alasanTolak = komentar;
   }
   await db.collection('hrd_dinas_luar').doc(id).update(updateData);
+
+  if (status === 'approved') {
+    const dlDoc = await db.collection('hrd_dinas_luar').doc(id).get();
+    if (dlDoc.exists) {
+      const dl = dlDoc.data();
+      const startD = dl.tanggalMulai || dl.tanggal;
+      const endD = dl.tanggalSelesai || dl.tanggal;
+      if (startD) {
+        const start = new Date(startD + 'T00:00:00');
+        const end = new Date((endD || startD) + 'T00:00:00');
+        for (let dt = new Date(start); dt <= end; dt.setDate(dt.getDate() + 1)) {
+          const ds = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+          const existSnap = await db.collection('hrd_absensi')
+            .where('tanggal', '==', ds)
+            .where('nama', '==', dl.nama)
+            .get();
+          if (existSnap.empty) {
+            await db.collection('hrd_absensi').add({
+              userId: dl.userId || '',
+              karyawanId: dl.karyawanId || '',
+              nama: dl.nama,
+              tanggal: ds,
+              waktu: '08:00',
+              tipe: 'dinas_luar',
+              status: 'hadir',
+              departemen: dl.departemen || '',
+              tujuanDinas: dl.tujuan || '',
+              keteranganDinas: dl.keperluan || '',
+              noSPPD: dl.noSPPD || '',
+              createdAt: new Date().toISOString()
+            });
+          } else {
+            for (const docAbs of existSnap.docs) {
+              await docAbs.ref.update({
+                tipe: 'dinas_luar',
+                status: 'hadir',
+                tujuanDinas: dl.tujuan || '',
+                keteranganDinas: dl.keperluan || '',
+                noSPPD: dl.noSPPD || ''
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+
   // Propagate status to linked SPPD record
   const linkSnap = await db.collection('hrd_perjalanan_dinas').where('dinasLuarId', '==', id).get();
   linkSnap.forEach((d) =>
@@ -2236,6 +2301,35 @@ async function submitAbsenDinas() {
   closeModalDirect();
   toast('✅ Absen Dinas Luar berhasil! ' + now.toTimeString().slice(0, 5), 'success');
   loadTodayHistory();
+}
+
+function normalizeDateStr(dStr) {
+  if (!dStr) return '';
+  dStr = String(dStr).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dStr)) return dStr;
+  if (dStr.includes('/')) {
+    const parts = dStr.split('/');
+    if (parts.length === 3) {
+      if (parts[0].length === 4) {
+        return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+      } else {
+        const p0 = parseInt(parts[0]), p1 = parseInt(parts[1]), p2 = parseInt(parts[2]);
+        if (p0 > 12) {
+          return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+        } else {
+          return `${parts[2]}-${parts[0].padStart(2, '0')}-${parts[1].padStart(2, '0')}`;
+        }
+      }
+    }
+  }
+  const d = new Date(dStr);
+  if (!isNaN(d)) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+  return dStr;
 }
 
 // ==============================================================
@@ -2426,28 +2520,7 @@ async function _doLoadRekapGridContent(bulan, mode, gridEl) {
       });
     });
 
-    const dinasLuarMap = {};
-    const processDinas = (dl) => {
-        if (dl.status !== 'approved' && !dl.approvedAt) return;
-        const startD = dl.tanggalMulai || dl.tanggal;
-        const endD = dl.tanggalSelesai || dl.tanggal;
-        if (!startD) return;
-        const dNorm = normName(dl.nama);
-        const linkedKaryId = dl.karyawanId || userToKaryawanMap[dl.userId];
-        const uids = [dl.userId, dl.karyawanId, linkedKaryId, dNorm].filter(Boolean);
-        const endDt = new Date((endD || startD) + 'T00:00:00');
-        for (let dt = new Date(startD + 'T00:00:00'); dt <= endDt; dt.setDate(dt.getDate() + 1)) {
-          const ds = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
-          if (ds >= startDate && ds <= endDate) {
-            uids.forEach(uid => {
-                if (!dinasLuarMap[uid]) dinasLuarMap[uid] = {};
-                dinasLuarMap[uid][ds] = true;
-            });
-          }
-        }
-    };
-    dinasLuarSnap.forEach(processDinas);
-    sppdSnap.forEach(processDinas);
+    // Dinas luar & SPPD handled per-user via robust matching
 
     const kpiMap = {};
     kpiSnap.forEach(d => {
@@ -2473,7 +2546,6 @@ async function _doLoadRekapGridContent(bulan, mode, gridEl) {
     const absenMap = {};
     const jamKerjaMap = {};
     const lemburMap = {};
-    const dinasAbsenKetMap = {};
 
     absenSnap.forEach((d) => {
       const p = d.data();
@@ -2485,7 +2557,6 @@ async function _doLoadRekapGridContent(bulan, mode, gridEl) {
           if (!absenMap[uid]) absenMap[uid] = {};
           if (!jamKerjaMap[uid]) jamKerjaMap[uid] = {};
           if (!lemburMap[uid]) lemburMap[uid] = {};
-          if (!dinasAbsenKetMap[uid]) dinasAbsenKetMap[uid] = {};
 
           if (p.tipe === 'masuk') absenMap[uid][p.tanggal] = p.status || 'hadir';
           else if (p.tipe === 'pulang') {
@@ -2496,10 +2567,6 @@ async function _doLoadRekapGridContent(bulan, mode, gridEl) {
                   absenMap[uid][p.tanggal] = p.status;
               }
               if (p.jamKerjaActual) jamKerjaMap[uid][p.tanggal] = p.jamKerjaActual;
-          } else if (p.tipe === 'dinas_luar') {
-              const info = `${p.waktu || ''} - ${p.tujuanDinas || ''}: ${p.keteranganDinas || ''}`;
-              if (!dinasAbsenKetMap[uid][p.tanggal]) dinasAbsenKetMap[uid][p.tanggal] = [];
-              dinasAbsenKetMap[uid][p.tanggal].push(info);
           }
       });
     });
@@ -2546,12 +2613,64 @@ async function _doLoadRekapGridContent(bulan, mode, gridEl) {
         return res;
       };
 
+      const isUserMatch = (rec) => {
+        const recNorm = normName(rec.nama);
+        const pLinkedKaryId = rec.karyawanId || userToKaryawanMap[rec.userId];
+        return (
+          rec.userId === u.id ||
+          rec.karyawanId === u.id ||
+          pLinkedKaryId === u.id ||
+          (uLinkedUserId && rec.userId === uLinkedUserId) ||
+          (recNorm && uNorm && (recNorm === uNorm || (uNorm.length > 3 && recNorm.includes(uNorm)) || (uNorm.length > 3 && uNorm.includes(recNorm))))
+        );
+      };
+
+      const userDinas = {};
+      const userDinasKet = {};
+
+      const checkDinasRecord = (dl) => {
+        if (dl.status === 'rejected') return;
+        if (!isUserMatch(dl)) return;
+        const startD = normalizeDateStr(dl.tanggalMulai || dl.tanggal);
+        const endD = normalizeDateStr(dl.tanggalSelesai || dl.tanggal);
+        if (!startD) return;
+        const startDt = new Date(startD + 'T00:00:00');
+        const endDt = new Date((endD || startD) + 'T00:00:00');
+        if (isNaN(startDt) || isNaN(endDt)) return;
+        for (let dt = new Date(startDt); dt <= endDt; dt.setDate(dt.getDate() + 1)) {
+          const ds = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+          if (ds >= startDate && ds <= endDate) {
+            userDinas[ds] = true;
+            if (dl.tujuan) {
+              if (!userDinasKet[ds]) userDinasKet[ds] = [];
+              userDinasKet[ds].push(`${dl.tujuan}: ${dl.keperluan || ''}`);
+            }
+          }
+        }
+      };
+
+      if (dinasLuarSnap.forEach) dinasLuarSnap.forEach(checkDinasRecord);
+      else (dinasLuarSnap || []).forEach(checkDinasRecord);
+
+      if (sppdSnap.forEach) sppdSnap.forEach(checkDinasRecord);
+      else (sppdSnap || []).forEach(checkDinasRecord);
+
+      absenSnap.forEach(d => {
+        const p = d.data();
+        const pDate = normalizeDateStr(p.tanggal);
+        if (!pDate || pDate < startDate || pDate > endDate) return;
+        if (p.tipe === 'dinas_luar' && isUserMatch(p)) {
+          userDinas[pDate] = true;
+          const info = `${p.waktu || ''} - ${p.tujuanDinas || ''}: ${p.keteranganDinas || ''}`;
+          if (!userDinasKet[pDate]) userDinasKet[pDate] = [];
+          userDinasKet[pDate].push(info);
+        }
+      });
+
       const userAbsen = getMergedData(absenMap);
       const userJamKerja = getMergedData(jamKerjaMap);
       const userLemburMap2 = getMergedData(lemburMap);
       const userCuti = getMergedData(cutiMap);
-      const userDinas = getMergedData(dinasLuarMap);
-      const userDinasKet = getMergedData(dinasAbsenKetMap);
       const userOT = getMergedData(otMap);
 
       const userRawAbsen = absenSnap.docs.filter(d => {
@@ -2993,7 +3112,7 @@ async function editAbsenKaryawan(userId, nama, bulan) {
 }
 
 async function simpanEditAbsen() {
-  const tgl = document.getElementById('editAbsTgl').value;
+  const tgl = normalizeDateStr(document.getElementById('editAbsTgl').value);
   const tipe = document.getElementById('editAbsTipe').value;
   const waktu = document.getElementById('editAbsWaktu').value;
   const status = document.getElementById('editAbsStatus').value;

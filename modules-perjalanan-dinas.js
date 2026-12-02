@@ -1008,6 +1008,47 @@ async function approveSPPD(id) {
   };
   if (komentar) updateData.approvalComment = komentar;
   await db.collection('hrd_perjalanan_dinas').doc(id).update(updateData);
+
+  const startD = p.tanggalMulai || p.tanggal;
+  const endD = p.tanggalSelesai || p.tanggal;
+  if (startD) {
+    const start = new Date(startD + 'T00:00:00');
+    const end = new Date((endD || startD) + 'T00:00:00');
+    for (let dt = new Date(start); dt <= end; dt.setDate(dt.getDate() + 1)) {
+      const ds = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+      const existSnap = await db.collection('hrd_absensi')
+        .where('tanggal', '==', ds)
+        .where('nama', '==', p.nama)
+        .get();
+      if (existSnap.empty) {
+        await db.collection('hrd_absensi').add({
+          userId: p.userId || '',
+          karyawanId: p.karyawanId || '',
+          nama: p.nama,
+          tanggal: ds,
+          waktu: '08:00',
+          tipe: 'dinas_luar',
+          status: 'hadir',
+          departemen: p.departemen || '',
+          tujuanDinas: p.tujuan || '',
+          keteranganDinas: p.keperluan || '',
+          noSPPD: p.noSPPD || '',
+          createdAt: new Date().toISOString()
+        });
+      } else {
+        for (const docAbs of existSnap.docs) {
+          await docAbs.ref.update({
+            tipe: 'dinas_luar',
+            status: 'hadir',
+            tujuanDinas: p.tujuan || '',
+            keteranganDinas: p.keperluan || '',
+            noSPPD: p.noSPPD || ''
+          });
+        }
+      }
+    }
+  }
+
   // Update linked dinas_luar juga
   const linkSnap = await db.collection('hrd_dinas_luar').where('noSPPD', '==', p.noSPPD).get();
   linkSnap.forEach((d) =>
