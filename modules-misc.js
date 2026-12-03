@@ -2220,16 +2220,17 @@ function _renderApprovalCenterContent(items, tab, flows, deptMap, gradeMap, mySu
       .toLowerCase()
       .trim();
 
-    const isExplicitlyMyTurn = isSameName(currentApprover, myName);
-    const isMyTurnForActions = isAdmin || isExplicitlyMyTurn;
+    const isFinanceItem = ["hrd_reimbursement", "hrd_kasbon", "hrd_reimburse_dinas", "hrd_perjalanan_dinas", "hrd_dinas_luar"].includes(item.collection);
+    const isFinanceUser = (currentUser.nama || "").toLowerCase().includes("siti sofuroh") || (currentUser.departemen || "").toLowerCase().includes("finance") || (currentUser.departemen || "").toLowerCase().includes("keuangan");
+
+    const isExplicitlyMyTurn = isSameName(currentApprover, myName) || (isFinanceUser && isFinanceItem);
+    const isMyTurnForActions = isAdmin || isExplicitlyMyTurn || (isFinanceUser && isFinanceItem);
 
     let canSee = false;
     const isOwn = isSameName(item.nama, currentUser.nama);
     const isSubordinate = mySubordinates.includes(
       (item.nama || "").toLowerCase().trim(),
     );
-    const isFinanceItem = ["hrd_reimbursement", "hrd_kasbon", "hrd_reimburse_dinas", "hrd_perjalanan_dinas"].includes(item.collection);
-    const isFinanceUser = (currentUser.nama || "").toLowerCase().includes("siti sofuroh");
 
     if (isAdmin || isGM) {
       canSee = true;
