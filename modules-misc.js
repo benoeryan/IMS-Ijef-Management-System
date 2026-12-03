@@ -4868,5 +4868,4 @@ function applyRoleDefaultRbac() {
 
   updateRoleGuideText();
 }
-}
 window.applyRoleDefaultRbac = applyRoleDefaultRbac;
