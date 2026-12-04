@@ -12,7 +12,7 @@ async function renderCuti() {
       `;
   }
 
-  const isIrsanOrAgus = (currentUser.nama || "").toLowerCase().includes("irsan janwar") || (currentUser.nama || "").toLowerCase().includes("agus puriyanto");
+  const isIrsanOrAgus = (currentUser.nama || "").toLowerCase().includes("irsan janwar") || (currentUser.nama || "").toLowerCase().includes("agus");
   const canSeeAllCuti = hasAccess(3) || isIrsanOrAgus || isHRDAdmin();
 
   main.innerHTML = `<div class="page-title"><span>${renderBackButton()}🏖️ Cuti / Izin / WFH</span><div class="flex gap-8 flex-wrap" style="justify-content:flex-end">${adminBtns}<button class="btn btn-primary btn-sm" onclick="modalCuti()">+ Pengajuan pribadi</button></div></div>
@@ -96,7 +96,7 @@ async function renderCuti() {
       // Filter based on role
       if (hasAccess(3) && !isAdmin) {
         const pDept = deptMapCuti[(p.nama || "").toLowerCase()] || (p.departemen || "").toLowerCase().trim();
-        const isIrsanOrAgus = (currentUser.nama || "").toLowerCase().includes("irsan janwar") || (currentUser.nama || "").toLowerCase().includes("agus puriyanto");
+        const isIrsanOrAgus = (currentUser.nama || "").toLowerCase().includes("irsan janwar") || (currentUser.nama || "").toLowerCase().includes("agus");
         if (isBOD) {
           // BOD: only head-level
           const grade = gradeMapCuti[(p.nama || "").toLowerCase()] || "";
@@ -821,7 +821,7 @@ async function updateCuti(id) {
 async function renderOvertime() {
   const main = document.getElementById("mainContent");
   main.innerHTML = `<div class="page-title"><span>${renderBackButton()}⏰ Overtime</span><button class="btn btn-primary btn-sm" onclick="modalOvertime()">+ Pengajuan</button></div><div class="card"><div class="table-wrap"><table><thead><tr><th>Karyawan</th><th>Tanggal</th><th>Jam</th><th>Durasi</th><th>Status</th><th>Aksi</th></tr></thead><tbody id="tblOT"></tbody></table></div></div>`;
-  const isIrsanOrAgus = (currentUser.nama || "").toLowerCase().includes("irsan janwar") || (currentUser.nama || "").toLowerCase().includes("agus puriyanto");
+  const isIrsanOrAgus = (currentUser.nama || "").toLowerCase().includes("irsan janwar") || (currentUser.nama || "").toLowerCase().includes("agus");
   const canSeeAllOT = hasAccess(3) || isIrsanOrAgus || isHRDAdmin();
 
   let snap;
@@ -860,7 +860,7 @@ async function renderOvertime() {
         const pDept =
           deptMapOT[(p.nama || "").toLowerCase()] ||
           (p.departemen || "").toLowerCase().trim();
-        const isIrsanOrAgus = (currentUser.nama || "").toLowerCase().includes("irsan janwar") || (currentUser.nama || "").toLowerCase().includes("agus puriyanto");
+        const isIrsanOrAgus = (currentUser.nama || "").toLowerCase().includes("irsan janwar") || (currentUser.nama || "").toLowerCase().includes("agus");
         if (isBOD) {
           // BOD: only head-level
           const grade = gradeMapOT[(p.nama || "").toLowerCase()] || "";
@@ -2005,7 +2005,7 @@ async function loadDailyTasks(filter, skipAutoRender = false) {
     const dateLimit = sixMonthsAgo.toISOString().split("T")[0];
 
     const processSnapData = (snap) => {
-      const isIrsanOrAgus = (currentUser?.nama || "").toLowerCase().includes("irsan janwar") || (currentUser?.nama || "").toLowerCase().includes("agus puriyanto");
+      const isIrsanOrAgus = (currentUser?.nama || "").toLowerCase().includes("irsan janwar") || (currentUser?.nama || "").toLowerCase().includes("agus");
       const docs = snap.docs || (Array.isArray(snap) ? snap : []);
 
       const tempTaskData = [];
@@ -2153,7 +2153,7 @@ function _renderDailyTaskListContent(filter, today) {
     if (haTo) filtered = filtered.filter((t) => t.tanggal <= haTo);
     filtered.sort((a, b) => (b.tanggal || "").localeCompare(a.tanggal || ""));
   } else if (filter === "report") {
-    const isIrsanOrAgus = (currentUser?.nama || "").toLowerCase().includes("irsan janwar") || (currentUser?.nama || "").toLowerCase().includes("agus puriyanto");
+    const isIrsanOrAgus = (currentUser?.nama || "").toLowerCase().includes("irsan janwar") || (currentUser?.nama || "").toLowerCase().includes("agus");
     filtered = _dailyTaskData.filter((t) => {
       if (!isDailyReportEntry(t)) return false;
       if (doesTaskBelongToUser(t) || wasTaskAssignedByUser(t)) return true;
@@ -2168,7 +2168,7 @@ function _renderDailyTaskListContent(filter, today) {
     // Sort newest date first
     filtered.sort((a, b) => String(b.tanggal || "").localeCompare(String(a.tanggal || "")));
   } else if (filter === "team-report" || filter === "all-report") {
-    const isIrsanOrAgus = (currentUser?.nama || "").toLowerCase().includes("irsan janwar") || (currentUser?.nama || "").toLowerCase().includes("agus puriyanto");
+    const isIrsanOrAgus = (currentUser?.nama || "").toLowerCase().includes("irsan janwar") || (currentUser?.nama || "").toLowerCase().includes("agus");
     filtered = _dailyTaskData.filter((t) => isDailyReportEntry(t));
     if (filter === "team-report" && !hasAccess(4) && !isIrsanOrAgus) {
       if (hasAccess(3))
@@ -2253,7 +2253,7 @@ function _renderDailyTaskListContent(filter, today) {
       </div>`;
 
       let divFilterBtns = "";
-      const isIrsanOrAgus = (currentUser?.nama || "").toLowerCase().includes("irsan janwar") || (currentUser?.nama || "").toLowerCase().includes("agus puriyanto");
+      const isIrsanOrAgus = (currentUser?.nama || "").toLowerCase().includes("irsan janwar") || (currentUser?.nama || "").toLowerCase().includes("agus");
       if (hasHeadLevelAccess() || isIrsanOrAgus) {
         const curDiv = filter === "team-report" ? window._teamReportDivFilter : window._allReportDivFilter;
         divFilterBtns = `<button class="btn btn-xs ${!curDiv ? "btn-primary" : "btn-outline"}" onclick="window['_${filter === "team-report" ? "team" : "all"}ReportDivFilter']='';loadDailyTasks('${filter}')">Semua</button>
@@ -2477,7 +2477,7 @@ async function modalAddTask() {
       }
 
       const isIrsan = (currentUser.nama || "").toLowerCase().includes("irsan janwar");
-      const isAgusP = (currentUser.nama || "").toLowerCase().includes("agus puriyanto");
+      const isAgusP = (currentUser.nama || "").toLowerCase().includes("agus");
       if (isIrsan || isAgusP) {
         if (!userDepts.includes("academic")) userDepts.push("academic");
         if (!userDepts.includes("office")) userDepts.push("office");
@@ -4337,7 +4337,7 @@ function getReportCategoryOptions() {
   }
 
   const isIrsan = (currentUser?.nama || "").toLowerCase().includes("irsan janwar");
-  const isAgusP = (currentUser?.nama || "").toLowerCase().includes("agus puriyanto");
+  const isAgusP = (currentUser?.nama || "").toLowerCase().includes("agus");
   if (isIrsan || isAgusP) {
     if (!userDepts.includes("ACADEMIC")) userDepts.push("ACADEMIC");
     if (!userDepts.includes("OFFICE")) userDepts.push("OFFICE");

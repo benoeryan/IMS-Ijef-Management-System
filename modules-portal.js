@@ -201,7 +201,7 @@ async function renderPortal() {
     }
   }
   // Load team report for HEAD+ users or Executive Management
-  var isIrsanOrAgus = (currentUser?.nama || "").toLowerCase().includes("irsan janwar") || (currentUser?.nama || "").toLowerCase().includes("agus puriyanto");
+  var isIrsanOrAgus = (currentUser?.nama || "").toLowerCase().includes("irsan janwar") || (currentUser?.nama || "").toLowerCase().includes("agus");
   if (hasHeadLevelAccess() || isIrsanOrAgus) {
     loadPortalTeamReport().catch(function () {});
   }

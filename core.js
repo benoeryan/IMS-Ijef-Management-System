@@ -851,7 +851,7 @@ function userHasDepartmentAccess(targetDept) {
     allowedDepts.push(String(currentUser.departemenTambahan).toLowerCase().trim());
   }
 
-  const isAgusP = nama.includes("agus puriyanto");
+  const isAgusP = nama.includes("agus");
   if (isAgusP) {
     if (!allowedDepts.includes("academic")) allowedDepts.push("academic");
     if (!allowedDepts.includes("office")) allowedDepts.push("office");
@@ -1610,7 +1610,7 @@ function isUserAllowedToApprove(currentApprover) {
   if (isSameName(approver, myName)) return true;
 
   const isIrsan = myName.includes("irsan janwar");
-  if (isIrsan && approver.includes("agus puriyanto")) {
+  if (isIrsan && approver.includes("agus")) {
     return true;
   }
 
@@ -1638,12 +1638,15 @@ function doesTaskBelongToUser(task, user) {
 
   const userLower = String(userNama).toLowerCase();
   const isIrsanUser = userLower.includes("irsan janwar") || userId === "icei" || userId === "irsan";
-  if (isIrsanUser) {
+  const isAgusUser = userLower.includes("agus");
+  if (isIrsanUser || isAgusUser) {
     const ownerLower = String(ownerName).toLowerCase();
     if (
       ownerLower.includes("irsan janwar") ||
+      ownerLower.includes("agus") ||
       taskUserId === "icei" ||
       taskUserId === "irsan" ||
+      taskUserId === "agus" ||
       taskUserId === "admin"
     ) return true;
   }
