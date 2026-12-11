@@ -521,6 +521,26 @@ window.addEventListener('DOMContentLoaded', () => {
   addBarisPengalaman();
   addBarisReferensiDiri();
   addBarisOrganisasi();
+
+  // Check if candidate already submitted form and has active session in localStorage
+  const savedPelamarId = localStorage.getItem('pelamar_id');
+  const savedNama = localStorage.getItem('pelamar_nama');
+  const isSubmitted = localStorage.getItem('pelamar_submitted');
+  if (savedPelamarId && isSubmitted) {
+    const resumeUrl = `disc-test.html?nama=${encodeURIComponent(savedNama || '')}&pelamarId=${encodeURIComponent(savedPelamarId)}#calon`;
+    const banner = document.createElement('div');
+    banner.className = 'card';
+    banner.style.cssText = 'background:#e8f5e9;border:2px solid var(--success);margin-bottom:20px;padding:16px;text-align:center';
+    banner.innerHTML = `
+      <div style="font-weight:700;color:var(--success);margin-bottom:6px">📋 Sesi Sebelumnya Ditemukan</div>
+      <p class="text-sm mb-12" style="color:#333">Halo <b>${escHtml(savedNama || 'Kandidat')}</b>, Anda sebelumnya sudah mengisi form pelamar. Ingin langsung melanjutkan ke Tes DISC?</p>
+      <a href="${resumeUrl}" class="btn btn-success" style="padding:10px 24px;border-radius:20px;text-decoration:none">Lanjutkan ke Tes DISC ➔</a>
+    `;
+    const containerEl = document.querySelector('.container');
+    if (containerEl) {
+      containerEl.insertBefore(banner, containerEl.firstChild);
+    }
+  }
 });
 
 async function loadLowonganList() {
@@ -811,6 +831,14 @@ async function submitPelamarForm() {
     sessionStorage.setItem('pelamar_gender', gender);
     sessionStorage.setItem('pelamar_usia', usia);
     sessionStorage.setItem('pelamar_payload', JSON.stringify(payload));
+
+    localStorage.setItem('pelamar_id', pelamarId);
+    localStorage.setItem('pelamar_nama', nama);
+    localStorage.setItem('pelamar_posisi', posisi);
+    localStorage.setItem('pelamar_kontak', telepon || email);
+    localStorage.setItem('pelamar_gender', gender);
+    localStorage.setItem('pelamar_usia', usia);
+    localStorage.setItem('pelamar_submitted', 'true');
 
     toast('✅ Data Pelamar Berhasil Disimpan!', 'success');
 
