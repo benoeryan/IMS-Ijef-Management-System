@@ -821,72 +821,8 @@ function renderCalonForm() {
     </div>
   </div>`;
   loadLowonganOptions();
-
-  setTimeout(() => {
-    const sel = document.getElementById('fNama');
-    if (sel) {
-       try {
-       db.collection('hrd_pelamar').get().then(snap => {
-          let opts = '<option value="">-- Pilih Nama Kandidat --</option>';
-          let nameFound = false;
-          let tempNama = testState.nama || '';
-          snap.forEach(d => {
-             let p = d.data();
-             if(p.nama) {
-                let isSelected = (p.nama === tempNama) ? 'selected' : '';
-                if (isSelected) nameFound = true;
-                opts += '<option value="' + (p.nama) + '" ' + isSelected + '>' + (p.nama) + '</option>';
-             }
-          });
-          if (tempNama && !nameFound) {
-             opts += '<option value="' + (tempNama) + '" selected>' + (tempNama) + '</option>';
-          }
-          opts += '<option value="Lainnya">Lainnya (Isi Manual)</option>';
-          sel.innerHTML = opts;
-       }).catch(e=>{
-          sel.innerHTML = '<option value="">-- Pilih Nama Kandidat --</option><option value="Lainnya">Lainnya (Isi Manual)</option>';
-       });
-     } catch (err) {}
-
-       sel.addEventListener('change', async (e) => {
-          const selectedName = e.target.value;
-          const manualInput = document.getElementById('fNamaManual');
-          if (selectedName === 'Lainnya') {
-             manualInput.style.display = 'block';
-             manualInput.required = true;
-             return;
-          } else {
-             if(manualInput) manualInput.style.display = 'none';
-          }
-
-          if (!selectedName) return;
-          try {
-            const snap = await db.collection('hrd_pelamar').where('nama', '==', selectedName).limit(1).get();
-            if (!snap.empty) {
-              const p = snap.docs[0].data();
-              const posSel = document.getElementById('fPosisi');
-              if (posSel && p.posisi) {
-                const matchOpt = Array.from(posSel.options).find(o => o.value === p.posisi || o.value.includes(p.posisi));
-                if (matchOpt) {
-                  posSel.value = matchOpt.value;
-                } else {
-                  const opt = document.createElement('option');
-                  opt.value = p.posisi;
-                  opt.textContent = p.posisi;
-                  opt.selected = true;
-                  posSel.appendChild(opt);
-                }
-              }
-              if (document.getElementById('fUsia')) document.getElementById('fUsia').value = p.usia || '';
-              if (document.getElementById('fGender')) document.getElementById('fGender').value = p.jenisKelamin || '';
-              if (document.getElementById('fKontak')) document.getElementById('fKontak').value = p.email || p.telepon || '';
-              testState.pelamarId = snap.docs[0].id;
-            }
-          } catch(err) {}
-       });
-    }
-  }, 100);
 }
+
 async function fetchPelamarOptions() {
   let opts = '<datalist id="pelamarList">';
   try {
@@ -902,52 +838,122 @@ async function fetchPelamarOptions() {
 }
 
 async function loadLowonganOptions() {
+  const sel = document.getElementById('fPosisi');
+  const nameSel = document.getElementById('fNama');
+
+  // Check URL query parameters and sessionStorage / localStorage
+  const params = new URLSearchParams(window.location.search);
+  const urlNama = params.get('nama') || sessionStorage.getItem('pelamar_nama') || localStorage.getItem('pelamar_nama') || '';
+  const urlPosisi = params.get('posisi') || sessionStorage.getItem('pelamar_posisi') || localStorage.getItem('pelamar_posisi') || '';
+  const urlKontak = params.get('kontak') || sessionStorage.getItem('pelamar_kontak') || localStorage.getItem('pelamar_kontak') || '';
+  const urlGender = params.get('gender') || sessionStorage.getItem('pelamar_gender') || localStorage.getItem('pelamar_gender') || '';
+  const urlUsia = params.get('usia') || sessionStorage.getItem('pelamar_usia') || localStorage.getItem('pelamar_usia') || '';
+  const urlPelamarId = params.get('pelamarId') || sessionStorage.getItem('pelamar_id') || localStorage.getItem('pelamar_id') || '';
+
+  if (urlPelamarId) testState.pelamarId = urlPelamarId;
+  if (urlUsia && document.getElementById('fUsia')) document.getElementById('fUsia').value = urlUsia;
+  if (urlGender && document.getElementById('fGender')) document.getElementById('fGender').value = urlGender;
+  if (urlKontak && document.getElementById('fKontak')) document.getElementById('fKontak').value = urlKontak;
+
+  // Pre-populate Position dropdown
+  if (sel) {
+    let opts = '<option value="">-- Pilih Posisi Lowongan --</option>';
+    if (urlPosisi) {
+      opts += `<option value="${esc(urlPosisi)}" selected>${esc(urlPosisi)}</option>`;
+    }
+    opts += '<option value="General Staff">General Staff (Umum)</option>';
+    opts += '<option value="Lainnya">Lainnya</option>';
+    sel.innerHTML = opts;
+    if (urlPosisi) sel.value = urlPosisi;
+  }
+
+  // Pre-populate Name dropdown
+  if (nameSel) {
+    let nameOpts = '<option value="">-- Pilih Nama Kandidat --</option>';
+    if (urlNama) {
+      nameOpts += `<option value="${esc(urlNama)}" selected>${esc(urlNama)}</option>`;
+    }
+    nameOpts += '<option value="Lainnya">Lainnya (Isi Manual)</option>';
+    nameSel.innerHTML = nameOpts;
+    if (urlNama) nameSel.value = urlNama;
+
+    nameSel.addEventListener('change', async (e) => {
+      const selectedName = e.target.value;
+      const manualInput = document.getElementById('fNamaManual');
+      if (selectedName === 'Lainnya') {
+        if (manualInput) {
+          manualInput.style.display = 'block';
+          manualInput.required = true;
+        }
+        return;
+      } else {
+        if (manualInput) manualInput.style.display = 'none';
+      }
+
+      if (!selectedName) return;
+      try {
+        const snap = await db.collection('hrd_pelamar').where('nama', '==', selectedName).limit(1).get();
+        if (!snap.empty) {
+          const p = snap.docs[0].data();
+          const posSel = document.getElementById('fPosisi');
+          if (posSel && p.posisi) {
+            const matchOpt = Array.from(posSel.options).find(o => o.value === p.posisi || o.value.includes(p.posisi));
+            if (matchOpt) {
+              posSel.value = matchOpt.value;
+            } else {
+              const opt = document.createElement('option');
+              opt.value = p.posisi;
+              opt.textContent = p.posisi;
+              opt.selected = true;
+              posSel.appendChild(opt);
+            }
+          }
+          if (document.getElementById('fUsia')) document.getElementById('fUsia').value = p.usia || '';
+          if (document.getElementById('fGender')) document.getElementById('fGender').value = p.jenisKelamin || '';
+          if (document.getElementById('fKontak')) document.getElementById('fKontak').value = p.email || p.telepon || '';
+          testState.pelamarId = snap.docs[0].id;
+        }
+      } catch(err) {}
+    });
+  }
+
+  // Non-blocking Firestore fetch for lowongan and pelamar
   try {
     const snap = await db.collection('hrd_lowongan').where('status', '==', 'open').get();
-    const sel = document.getElementById('fPosisi');
-    if (!sel) return;
-    let opts = '<option value="">-- Pilih Posisi Lowongan --</option>';
-    if (snap.empty) {
-      opts += '<option value="General">General (Belum ada lowongan aktif)</option>';
-    } else {
+    if (!snap.empty && sel) {
+      let opts = '<option value="">-- Pilih Posisi Lowongan --</option>';
       snap.forEach((d) => {
         const p = d.data();
-        opts += `<option value="${p.posisi || ''}">${p.posisi || '-'}${p.departemen ? ' — ' + p.departemen : ''}</option>`;
+        opts += `<option value="${esc(p.posisi || '')}">${esc(p.posisi || '-')}${p.departemen ? ' — ' + esc(p.departemen) : ''}</option>`;
       });
+      opts += '<option value="Lainnya">Lainnya</option>';
+      sel.innerHTML = opts;
+      if (urlPosisi) sel.value = urlPosisi;
     }
-    opts += '<option value="Lainnya">Lainnya (Posisi tidak terdaftar)</option>';
-    sel.innerHTML = opts;
+  } catch (e) {}
 
-    // Check URL query parameters and sessionStorage for Candidate Form auto-fill
-    const params = new URLSearchParams(window.location.search);
-    const urlNama = params.get('nama') || sessionStorage.getItem('pelamar_nama') || '';
-    const urlPosisi = params.get('posisi') || sessionStorage.getItem('pelamar_posisi') || '';
-    const urlKontak = params.get('kontak') || sessionStorage.getItem('pelamar_kontak') || '';
-    const urlGender = params.get('gender') || sessionStorage.getItem('pelamar_gender') || '';
-    const urlUsia = params.get('usia') || sessionStorage.getItem('pelamar_usia') || '';
-    const urlPelamarId = params.get('pelamarId') || sessionStorage.getItem('pelamar_id') || '';
-
-    if (urlPelamarId) testState.pelamarId = urlPelamarId;
-    if (urlNama && document.getElementById('fNama')) document.getElementById('fNama').value = urlNama;
-    if (urlUsia && document.getElementById('fUsia')) document.getElementById('fUsia').value = urlUsia;
-    if (urlGender && document.getElementById('fGender')) document.getElementById('fGender').value = urlGender;
-    if (urlKontak && document.getElementById('fKontak')) document.getElementById('fKontak').value = urlKontak;
-
-    if (urlPosisi && sel) {
-      const matchOpt = Array.from(sel.options).find(o => o.value === urlPosisi || o.value.includes(urlPosisi));
-      if (matchOpt) {
-        sel.value = matchOpt.value;
-      } else {
-        const opt = document.createElement('option');
-        opt.value = urlPosisi;
-        opt.textContent = urlPosisi;
-        opt.selected = true;
-        sel.appendChild(opt);
+  try {
+    const pSnap = await db.collection('hrd_pelamar').get();
+    if (!pSnap.empty && nameSel) {
+      let opts = '<option value="">-- Pilih Nama Kandidat --</option>';
+      let found = false;
+      pSnap.forEach(d => {
+        const p = d.data();
+        if (p.nama) {
+          const selStr = (p.nama === urlNama) ? 'selected' : '';
+          if (selStr) found = true;
+          opts += `<option value="${esc(p.nama)}" ${selStr}>${esc(p.nama)}</option>`;
+        }
+      });
+      if (urlNama && !found) {
+        opts += `<option value="${esc(urlNama)}" selected>${esc(urlNama)}</option>`;
       }
+      opts += '<option value="Lainnya">Lainnya (Isi Manual)</option>';
+      nameSel.innerHTML = opts;
+      if (urlNama) nameSel.value = urlNama;
     }
-  } catch (e) {
-    const sel = document.getElementById('fPosisi');
-    if (sel) sel.innerHTML = '<option value="">-- Pilih posisi --</option>';
+  } catch (e) {}
+}
   }
 }
 
