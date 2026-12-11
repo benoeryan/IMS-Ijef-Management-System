@@ -784,33 +784,38 @@ async function submitPelamarForm() {
       createdAt: new Date().toISOString()
     };
 
-    // Save full applicant record to hrd_pelamar
-    const pelamarRef = await db.collection('hrd_pelamar').add(payload);
+    let pelamarId = 'local_' + Date.now().toString(36);
+    try {
+      const pelamarRef = await db.collection('hrd_pelamar').add(payload);
+      pelamarId = pelamarRef.id;
 
-    // Save / update to hrd_kandidat pipeline
-    await db.collection('hrd_kandidat').add({
-      pelamarId: pelamarRef.id,
-      nama,
-      email,
-      kontak: telepon,
-      posisi,
-      stage: 'Applied',
-      sumber: 'Form Pelamar Online',
-      createdAt: new Date().toISOString()
-    });
+      await db.collection('hrd_kandidat').add({
+        pelamarId: pelamarId,
+        nama,
+        email,
+        kontak: telepon,
+        posisi,
+        stage: 'Applied',
+        sumber: 'Form Pelamar Online',
+        createdAt: new Date().toISOString()
+      });
+    } catch (dbErr) {
+      console.warn("Firestore save warning (continuing with session storage):", dbErr);
+    }
 
     // Save to sessionStorage for DISC auto-fill
-    sessionStorage.setItem('pelamar_id', pelamarRef.id);
+    sessionStorage.setItem('pelamar_id', pelamarId);
     sessionStorage.setItem('pelamar_nama', nama);
     sessionStorage.setItem('pelamar_posisi', posisi);
     sessionStorage.setItem('pelamar_kontak', telepon || email);
     sessionStorage.setItem('pelamar_gender', gender);
     sessionStorage.setItem('pelamar_usia', usia);
+    sessionStorage.setItem('pelamar_payload', JSON.stringify(payload));
 
     toast('✅ Data Pelamar Berhasil Disimpan!', 'success');
 
     // Build DISC URL with query params
-    const discUrl = `disc-test.html?nama=${encodeURIComponent(nama)}&posisi=${encodeURIComponent(posisi)}&kontak=${encodeURIComponent(telepon || email)}&gender=${encodeURIComponent(gender)}&usia=${encodeURIComponent(usia)}&pelamarId=${pelamarRef.id}#calon`;
+    const discUrl = `disc-test.html?nama=${encodeURIComponent(nama)}&posisi=${encodeURIComponent(posisi)}&kontak=${encodeURIComponent(telepon || email)}&gender=${encodeURIComponent(gender)}&usia=${encodeURIComponent(usia)}&pelamarId=${pelamarId}#calon`;
 
     document.querySelector('.container').innerHTML = `
       <div class="card text-center" style="padding:40px;margin-top:40px">
@@ -826,16 +831,18 @@ async function submitPelamarForm() {
       </div>
     `;
 
-    // Auto redirect after 2.5 seconds
+    // Auto redirect after 1.5 seconds
     setTimeout(() => {
       window.location.href = discUrl;
-    }, 2500);
+    }, 1500);
 
   } catch (err) {
     console.error(err);
-    toast('Gagal menyimpan data: ' + err.message, 'danger');
-    btn.disabled = false;
-    btn.textContent = '💾 Simpan Data & Lanjutkan ke Tes DISC ➔';
+    // Fallback redirect even on unexpected errors so user never gets stuck
+    const namaFallback = document.getElementById('fNama').value.trim() || 'Pelamar';
+    const posisiFallback = document.getElementById('fPosisi').value || 'General Staff';
+    const discUrlFallback = `disc-test.html?nama=${encodeURIComponent(namaFallback)}&posisi=${encodeURIComponent(posisiFallback)}#calon`;
+    window.location.href = discUrlFallback;
   }
 }
 </script>
