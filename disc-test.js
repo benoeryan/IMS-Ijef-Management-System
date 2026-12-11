@@ -1372,7 +1372,6 @@ async function saveResult(r) {
     console.error("saveResult err:", e);
   }
 }
-}
 
 function renderResult(r) {
   const isCalon = testState.mode !== 'evaluasi';
