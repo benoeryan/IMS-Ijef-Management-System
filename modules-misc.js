@@ -3496,7 +3496,7 @@ async function simpanApprovalFlow() {
 
 // == QR & PWA & DOWNLOAD APP ==================================-
 function renderQRShare() {
-  const url = "https://hrlegal.netlify.app";
+  const url = window.location.origin && window.location.origin !== "null" ? window.location.origin : "https://ims-ijef.netlify.app";
   document.getElementById("mainContent").innerHTML =
     `<div class="page-title"><span>📱 QR, PWA & Download Aplikasi</span></div>
     <div class="grid-2">
@@ -3509,8 +3509,8 @@ function renderQRShare() {
         </div>
       </div>
       <div class="card">
-        <div class="card-title mb-16">📲 Install / Download Aplikasi</div>
-        <p class="text-sm mb-16" style="color:#666">Aplikasi ini berbasis PWA (Progressive Web App) dan bisa diinstall di semua perangkat tanpa perlu app store.</p>
+        <div class="card-title mb-16">📲 Install / Download PWA</div>
+        <p class="text-sm mb-16" style="color:#666">Aplikasi ini berbasis PWA (Progressive Web App). Anda bisa langsung install atau download file launcher aplikasi ke perangkat Anda.</p>
         ${renderDownloadAppSection()}
       </div>
     </div>
@@ -3522,21 +3522,17 @@ function renderQRShare() {
         <button class="btn btn-success btn-sm" onclick="shareAppWA()">💬 Share via WhatsApp</button>
         <button class="btn btn-info btn-sm" onclick="shareAppBroadcast()">📡 Broadcast ke Semua Karyawan</button>
         <button class="btn btn-warning btn-sm" onclick="downloadQR('https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(url)}','qr_hrd_ijef')">⬇️ Download QR HD</button>
+        <button class="btn btn-danger btn-sm" onclick="downloadPWALauncher()">📥 Download File PWA Launcher</button>
       </div>
     </div>`;
 }
 
 function renderDownloadAppSection() {
-  const url = "https://hrlegal.netlify.app";
-  const showBtn =
-    typeof deferredInstallPrompt !== "undefined" && deferredInstallPrompt
-      ? "inline-flex"
-      : "none";
   return `
     <div style="margin-top:16px;border-top:1px solid var(--border);padding-top:16px">
       <div style="text-align:center;margin-bottom:20px">
-        <button class="btn btn-primary" id="btnInstallPWA" style="display:${showBtn};padding:14px 32px;font-size:1rem;border-radius:12px" onclick="triggerInstallPWA()">📲 Install Aplikasi Sekarang</button>
-        <button class="btn btn-outline" style="padding:14px 32px;font-size:.9rem;border-radius:12px;margin-left:8px" onclick="triggerInstallPWA()">📲 Cara Install</button>
+        <button class="btn btn-primary" id="btnInstallPWA" style="display:inline-flex;padding:14px 32px;font-size:1rem;border-radius:12px" onclick="triggerInstallPWA()">📲 Install Aplikasi Sekarang</button>
+        <button class="btn btn-danger" style="padding:14px 24px;font-size:.9rem;border-radius:12px;margin-left:8px" onclick="downloadPWALauncher()">📥 Download File PWA</button>
       </div>
       <div class="fw-700 mb-12" style="font-size:.9rem">📲 Install di Perangkat Anda:</div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">
@@ -3568,8 +3564,33 @@ function renderDownloadAppSection() {
     </div>`;
 }
 
+function downloadPWALauncher() {
+  const targetUrl = window.location.origin && window.location.origin !== "null" ? window.location.origin : "https://ims-ijef.netlify.app";
+  const htmlContent = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>IMS IJEF Launcher</title>
+  <meta http-equiv="refresh" content="0;url=${targetUrl}">
+  <link rel="manifest" href="${targetUrl}/manifest.json">
+</head>
+<body style="font-family:sans-serif;text-align:center;padding-top:50px">
+  <h3>Membuka Aplikasi IMS IJEF...</h3>
+  <p><a href="${targetUrl}">Klik di sini jika tidak otomatis mengalihkan</a></p>
+</body>
+</html>`;
+  const blob = new Blob([htmlContent], { type: 'text/html' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'IMS_IJEF_Launcher.html';
+  a.click();
+  toast('✅ File PWA Launcher berhasil didownload!', 'success');
+}
+window.downloadPWALauncher = downloadPWALauncher;
+
 async function shareAppWA() {
-  const url = "https://hrlegal.netlify.app";
+  const url = window.location.origin && window.location.origin !== "null" ? window.location.origin : "https://ims-ijef.netlify.app";
   const msg = `📱 *HRD & Legal IJEF Corp*\n\nInstall aplikasi HRD di perangkat Anda:\n${url}\n\n📲 Cara Install:\n• Android: Chrome → Menu → "Add to Home Screen"\n• iPhone: Safari → Share → "Add to Home Screen"\n• PC/Laptop: Chrome → Klik ikon install di address bar\n\nLogin dengan akun karyawan Anda.\n\n— HRD IJEF Corp`;
   const waNumber = await getRegisteredWhatsAppNumber();
   if (!waNumber)
@@ -3581,7 +3602,7 @@ async function shareAppWA() {
 }
 
 async function shareAppBroadcast() {
-  const url = "https://hrlegal.netlify.app";
+  const url = window.location.origin && window.location.origin !== "null" ? window.location.origin : "https://ims-ijef.netlify.app";
   const users = await getAllUsers();
   const pesan = `📱 Install Aplikasi HRD IJEF Corp di perangkat Anda: ${url}\n\nCara: Buka link di browser → Install/Add to Home Screen. Login dengan akun karyawan.`;
   await db.collection("hrd_broadcast").add({
