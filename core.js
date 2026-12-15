@@ -748,6 +748,18 @@ function doLogout() {
   renderLogin();
 }
 
+function handleFirebaseError(err, contextMsg = "Operasi gagal") {
+  const msg = err?.message || String(err);
+  if (msg.includes("resource-exhausted") || msg.includes("Quota exceeded") || msg.includes("quota")) {
+    const quotaMsg = "⚠️ BATAS KUOTA FIREBASE HARI INI TELAH HABIS (Quota Exceeded). Mohon tunggu reset kuota besok atau upgrade plan di Firebase Console.";
+    console.error(quotaMsg, err);
+    if (typeof toast === 'function') toast(quotaMsg, "error", 10000);
+    return quotaMsg;
+  }
+  return null;
+}
+window.handleFirebaseError = handleFirebaseError;
+
 function hasAccess(minLevel) {
   return (ROLES[currentUser?.role?.toLowerCase()] || 0) >= minLevel;
 }

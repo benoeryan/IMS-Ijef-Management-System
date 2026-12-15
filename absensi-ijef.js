@@ -2785,7 +2785,8 @@ async function _doLoadRekapGridContent(bulan, mode, gridEl) {
     document.getElementById('rekapSummary').innerHTML = summaryHtml;
   } catch (err) {
     console.error('loadRekapGrid error:', err);
-    gridEl.innerHTML = `<div class="badge badge-danger">Gagal memuat data: ${err.message}</div>`;
+    const quotaErr = typeof handleFirebaseError === 'function' ? handleFirebaseError(err) : null;
+    gridEl.innerHTML = `<div class="badge badge-danger" style="padding:12px;font-size:.9rem">${quotaErr || ('Gagal memuat data: ' + err.message)}</div>`;
   }
 }
 
