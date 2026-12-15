@@ -1217,33 +1217,45 @@ async function saveResult(r) {
       100,
       Math.max(0, 70 + Math.min(posCount * 3, 20) - Math.min(negCount * 2, 15))
     );
-    await db.collection('hrd_disc_results').add({
-      mode: testState.mode || 'calon',
-      nama: testState.nama,
-      usia: testState.usia,
-      jenisKelamin: testState.jenisKelamin,
-      posisi: testState.posisi,
-      tanggalTes: testState.tanggalTes,
-      nip: testState.nip || '',
-      departemen: testState.departemen || '',
-      evaluasiPeriode: testState.evaluasiPeriode || '',
-      kontak: testState.kontak || '',
-      rawP: r.rawP,
-      rawK: r.rawK,
-      seg1: r.s1,
-      seg2: r.s2,
-      seg3: r.s3,
-      pattern: r.pattern,
-      profileName: r.profile.name,
-      positiveTraits: r.profile.pos || [],
-      negativeTraits: r.profile.neg || [],
-      career: r.profile.career || '',
-      kpiScore,
-      createdAt: new Date().toISOString(),
-    });
+    try {
+      const localResults = JSON.parse(localStorage.getItem('disc_offline_results') || '[]');
+      localResults.push({ nama: testState.nama, posisi: testState.posisi, profileName: r.profile.name, pattern: r.pattern, score: kpiScore, date: new Date().toISOString() });
+      localStorage.setItem('disc_offline_results', JSON.stringify(localResults));
+    } catch (lsErr) {}
+
+    if (!db) return;
+
+    try {
+      await db.collection('hrd_disc_results').add({
+        mode: testState.mode || 'calon',
+        nama: testState.nama,
+        usia: testState.usia,
+        jenisKelamin: testState.jenisKelamin,
+        posisi: testState.posisi,
+        tanggalTes: testState.tanggalTes,
+        nip: testState.nip || '',
+        departemen: testState.departemen || '',
+        evaluasiPeriode: testState.evaluasiPeriode || '',
+        kontak: testState.kontak || '',
+        rawP: r.rawP,
+        rawK: r.rawK,
+        seg1: r.s1,
+        seg2: r.s2,
+        seg3: r.s3,
+        pattern: r.pattern,
+        profileName: r.profile.name,
+        positiveTraits: r.profile.pos || [],
+        negativeTraits: r.profile.neg || [],
+        career: r.profile.career || '',
+        kpiScore,
+        createdAt: new Date().toISOString(),
+      });
+    } catch (dbErr) {
+      console.warn("Firebase save result error (quota/offline):", dbErr);
+    }
 
     const isCalon = testState.mode !== 'evaluasi';
-    if (isCalon) {
+    if (isCalon && db) {
       let pelamarId = testState.pelamarId || '';
 
       // If pelamarId is missing, find or create hrd_pelamar by name
@@ -1532,13 +1544,23 @@ async function renderHistory() {
       <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.82rem"><thead><tr style="background:var(--primary);color:#fff"><th style="padding:10px">Tanggal</th><th style="padding:10px">Nama</th><th style="padding:10px">Mode</th><th style="padding:10px">Posisi</th><th style="padding:10px">Tipe</th><th style="padding:10px">Profil</th></tr></thead><tbody id="hTbl"><tr><td colspan="6" style="text-align:center;padding:20px">Memuat...</td></tr></tbody></table></div>
     </div>
   </div>`;
-  const snap = await db
-    .collection('hrd_disc_results')
-    .orderBy('createdAt', 'desc')
-    .limit(100)
-    .get();
+  let snap;
+  try {
+    snap = await db
+      .collection('hrd_disc_results')
+      .orderBy('createdAt', 'desc')
+      .limit(100)
+      .get();
+  } catch (err) {
+    try {
+      snap = await db.collection('hrd_disc_results').limit(100).get();
+    } catch (e2) {
+      snap = { docs: [], forEach: () => {} };
+    }
+  }
   window._dh = [];
   snap.forEach((d) => window._dh.push({ id: d.id, ...d.data() }));
+  window._dh.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   filterH();
 }
 
